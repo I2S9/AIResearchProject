@@ -36,9 +36,21 @@ result.systemic_artery.saturation  # arterial O2 saturation over time
 result.systemic_vein.saturation    # venous O2 saturation over time
 ```
 
+Two solvers are available:
+
+| Option | Description |
+|---|---|
+| `solver="numba"` (default) | Compiled loop, about 4× faster than the NumPy loop |
+| `solver="numpy"` | Reference loop, vectorised over the capillary |
+| `inversion="exact"` (default) | Dissolved O₂ recovered to machine precision (Newton) |
+| `inversion="table"` | 8000-point lookup table, as in the original code |
+
+The first call compiles the Numba loop (about 1 s).
+
 ## Validation
 
-- The Python model reproduces the reference run of the original MATLAB code to machine precision (relative error < 1e-12).
+- With the original table inversion, both solvers reproduce the reference run of the original MATLAB code to machine precision (relative error < 1e-12).
+- The Numba and NumPy solvers agree to machine precision, with constant or varying heart rate.
 - Normal breathing gives the values reported in the paper: alveolar PO₂ ≈ 99 mmHg, SaO₂ ≈ 0.98, SvO₂ ≈ 0.76.
 
 Run the tests with `pytest`.
@@ -51,6 +63,7 @@ osamodel/
   physiology.py   O2–hemoglobin dissociation curve and content conversions
   breathing.py    Breathing inputs (lung volume over time)
   model.py        O2 transport model and solver
+  _kernel.py      Compiled (Numba) time loop
 scripts/          Utility scripts
 tests/            Unit and regression tests
 ```
@@ -59,7 +72,8 @@ tests/            Unit and regression tests
 
 - [x] Physiological parameters with explicit units and derivations (`osamodel/parameters.py`)
 - [x] Python implementation of the model, validated against the MATLAB outputs
-- [ ] Improved solver + benchmarks
+- [x] Faster compiled solver with exact O₂ inversion
+- [ ] Benchmark report
 - [ ] PSG preprocessing (nasal pressure → lung volume) and hypoxia burden score
 
 ## Reference

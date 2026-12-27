@@ -21,9 +21,11 @@ def reference():
     return np.load(REFERENCE)
 
 
-@pytest.fixture(scope="module")
-def reference_run(reference):
-    return simulate(reference["t_input"], reference["volume_input"], duration=60.0)
+@pytest.fixture(scope="module", params=["numpy", "numba"])
+def reference_run(reference, request):
+    """Reference run with the original table inversion, for each solver."""
+    return simulate(reference["t_input"], reference["volume_input"], duration=60.0,
+                    solver=request.param, inversion="table")
 
 
 @pytest.mark.parametrize(
@@ -77,6 +79,35 @@ def test_normal_breathing_matches_paper(normal_breathing):
     assert r.systemic_vein.saturation[s].mean() == pytest.approx(0.76, abs=0.005)
     assert r.systemic_artery.dissolved[s].mean() * 1e9 == pytest.approx(139, abs=1)
     assert r.systemic_vein.dissolved[s].mean() * 1e9 == pytest.approx(57, abs=1)
+
+
+def test_exact_inversion_close_to_matlab(reference):
+    """The exact inversion only removes the small table interpolation error."""
+    r = simulate(reference["t_input"], reference["volume_input"], duration=60.0)
+    np.testing.assert_allclose(r.systemic_artery.saturation, reference["SsaO2"], rtol=1e-5)
+    np.testing.assert_allclose(r.p_alveolar, reference["PAO2"], rtol=1e-5)
+
+
+@pytest.mark.parametrize("varying_heart_rate", [False, True])
+def test_numba_matches_numpy(varying_heart_rate):
+    """The compiled solver computes the same thing as the NumPy reference loop."""
+    t, v = breathing.sinusoidal(120.0, DEFAULT)
+    hr = 73 + 15 * np.sin(2 * np.pi * t / 60) if varying_heart_rate else None
+    a = simulate(t, v, 120.0, heart_rate_input=hr, solver="numba")
+    b = simulate(t, v, 120.0, heart_rate_input=hr, solver="numpy")
+    np.testing.assert_array_equal(a.t, b.t)
+    for site in ["pulmonary_artery", "pulmonary_vein", "systemic_artery", "systemic_vein"]:
+        np.testing.assert_allclose(getattr(a, site).dissolved, getattr(b, site).dissolved,
+                                   rtol=1e-12)
+    np.testing.assert_allclose(a.p_alveolar, b.p_alveolar, rtol=1e-12)
+
+
+def test_invalid_options():
+    t, v = breathing.sinusoidal(1.0, DEFAULT)
+    with pytest.raises(ValueError):
+        simulate(t, v, 1.0, solver="matlab")
+    with pytest.raises(ValueError):
+        simulate(t, v, 1.0, inversion="spline")
 
 
 def test_constant_heart_rate_input_equals_default():

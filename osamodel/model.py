@@ -106,6 +106,10 @@ def _site(total, dissolved, params):
 
 
 # --------------------------------------------------------------------------- solver
+SOLVERS = ("numba", "numpy")
+INVERSIONS = ("exact", "table")
+
+
 def simulate(
     t_input,
     volume_input,
@@ -113,6 +117,8 @@ def simulate(
     heart_rate_input=None,
     params: Parameters = DEFAULT,
     dt: float = 0.01,
+    solver: str = "numba",
+    inversion: str = "exact",
 ) -> Result:
     """Run the oxygenation model.
 
@@ -130,29 +136,92 @@ def simulate(
         Physiological parameters.
     dt : float
         Time step (s) at the reference heart rate ``params.heart_rate``.
+    solver : {"numba", "numpy"}
+        ``"numba"``: compiled loop (fast, default).
+        ``"numpy"``: reference loop, vectorised over the capillary.
+    inversion : {"exact", "table"}
+        How dissolved O2 is recovered from total O2.
+        ``"exact"``: Newton refinement to machine precision (default).
+        ``"table"``: linear interpolation on an 8000-point table, as in the
+        original MATLAB code.
     """
+    if solver not in SOLVERS:
+        raise ValueError(f"solver must be one of {SOLVERS}")
+    if inversion not in INVERSIONS:
+        raise ValueError(f"inversion must be one of {INVERSIONS}")
+
     p = params
     t_input = np.asarray(t_input, dtype=float)
     volume_input = np.asarray(volume_input, dtype=float)
-    hr_func = None
-    if heart_rate_input is not None:
-        hr_values = np.asarray(heart_rate_input, dtype=float)
-        hr_func = lambda x: np.interp(x, t_input, hr_values)  # noqa: E731
+    hr_values = None if heart_rate_input is None else np.asarray(heart_rate_input, dtype=float)
 
-    t, hr = time_grid(duration, dt, p, hr_func)
-    n = len(t)
+    if solver == "numba":
+        from . import _kernel
+
+        if hr_values is None:
+            n = int(np.floor(duration / dt))
+            t, hr = np.arange(n) * dt, np.full(n, p.heart_rate)
+        else:
+            t, hr = _kernel.time_grid(t_input, hr_values, duration, dt, p.heart_rate)
+    else:
+        hr_func = None
+        if hr_values is not None:
+            hr_func = lambda x: np.interp(x, t_input, hr_values)  # noqa: E731
+        t, hr = time_grid(duration, dt, p, hr_func)
+
     volume = np.interp(t, t_input, volume_input)
     flow = hr * p.stroke_volume / 60.0  # cardiac output (mL/s)
 
     # Space and delay discretisation (fixed in steps, see module docstring)
-    dz = p.v_pc_velocity * dt
-    n_cells = int(np.floor(p.l_c / dz)) + 1
-    n_cycle = int(np.floor(p.t_cycle / dt))
-    n_art = int(np.floor(p.t_sys_a / dt))
-    n_cap = int(np.floor(p.t_sys_cap / dt))
-    uptake = p.k_l * dz / p.l_c  # capillary uptake factor (divide by flow)
+    grid = dict(
+        dz=p.v_pc_velocity * dt,
+        n_cells=int(np.floor(p.l_c / (p.v_pc_velocity * dt))) + 1,
+        n_cycle=int(np.floor(p.t_cycle / dt)),
+        n_art=int(np.floor(p.t_sys_a / dt)),
+        n_cap=int(np.floor(p.t_sys_cap / dt)),
+    )
+    table = DissolvedFromTotal(p)
 
-    dissolved = DissolvedFromTotal(p)
+    if solver == "numba":
+        u_t0, u_dt, u_d = _uniform_inverse_table(p)
+        tables = _kernel.Tables(table.c_d_table, table.c_t_table, u_t0, 1.0 / u_dt, u_d,
+                                p.beta_p, p.c_hb)
+        run = _kernel.run_exact if inversion == "exact" else _kernel.run_table
+        out = run(
+            t, volume, flow, grid["n_cells"], grid["n_cycle"], grid["n_art"], grid["n_cap"],
+            grid["dz"], p.l_c, p.k_l, p.mr_o2, p.p_io2, p.r_gas * p.temperature,
+            p.p_ao2_init, tables,
+        )
+    else:
+        dissolved = table if inversion == "table" else DissolvedFromTotal(p, exact=True)
+        out = _run_numpy(t, volume, flow, p, dissolved, **grid)
+
+    pa_total, pv_total, sa_total, sv_total, pa_d, pv_d, sa_d, sv_d, p_alv, p_cap = out
+    return Result(
+        t=t,
+        volume=volume,
+        heart_rate=hr,
+        p_alveolar=p_alv,
+        p_capillary_mean=p_cap,
+        pulmonary_artery=_site(pa_total, pa_d, p),
+        pulmonary_vein=_site(pv_total, pv_d, p),
+        systemic_artery=_site(sa_total, sa_d, p),
+        systemic_vein=_site(sv_total, sv_d, p),
+        params=p,
+    )
+
+
+def _uniform_inverse_table(p: Parameters, n_points: int = 8192):
+    """Dissolved O2 on a grid uniform in total O2 (initial guess for Newton)."""
+    reference = DissolvedFromTotal(p, exact=True)
+    c_t = np.linspace(reference.c_t_table[0], reference.c_t_table[-1], n_points)
+    return c_t[0], c_t[1] - c_t[0], reference(c_t)
+
+
+def _run_numpy(t, volume, flow, p, dissolved, dz, n_cells, n_cycle, n_art, n_cap):
+    """Reference time loop, vectorised over the capillary cells."""
+    n = len(t)
+    uptake = p.k_l * dz / p.l_c  # capillary uptake factor (divide by flow)
 
     # Delay lines are written ahead of time, hence the extra length
     pa_total = np.empty(n + n_cycle)
@@ -212,15 +281,5 @@ def simulate(
             p_alv[i - 1], p_cap[i - 1], volume[i], volume[i - 1], t[i] - t[i - 1], p
         )
 
-    return Result(
-        t=t,
-        volume=volume,
-        heart_rate=hr,
-        p_alveolar=p_alv,
-        p_capillary_mean=p_cap,
-        pulmonary_artery=_site(pa_total[:n], pa_d, p),
-        pulmonary_vein=_site(pv_total, pv_d, p),
-        systemic_artery=_site(sa_total[:n], sa_d, p),
-        systemic_vein=_site(sv_total[:n], sv_d, p),
-        params=p,
-    )
+    return (pa_total[:n], pv_total, sa_total[:n], sv_total[:n],
+            pa_d, pv_d, sa_d, sv_d, p_alv, p_cap)

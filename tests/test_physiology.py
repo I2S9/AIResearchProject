@@ -25,3 +25,17 @@ def test_inverse_roundtrip():
     inverse = DissolvedFromTotal(DEFAULT)
     c_d = np.linspace(1e-8, 1.9e-6, 50)
     np.testing.assert_allclose(inverse(total_from_dissolved(c_d, DEFAULT)), c_d, rtol=1e-3)
+
+
+def test_exact_inverse_roundtrip():
+    inverse = DissolvedFromTotal(DEFAULT, exact=True)
+    c_d = np.linspace(1e-8, 1.9e-6, 50)
+    np.testing.assert_allclose(inverse(total_from_dissolved(c_d, DEFAULT)), c_d, rtol=1e-12)
+
+
+def test_table_inverse_error_is_small_but_nonzero():
+    """The original 8000-point table is accurate to about 1e-5, not to machine precision."""
+    table = DissolvedFromTotal(DEFAULT)
+    c_d = np.linspace(1e-8, 1.9e-6, 1000)
+    err = np.abs(table(total_from_dissolved(c_d, DEFAULT)) - c_d) / c_d
+    assert 1e-10 < err.max() < 1e-3
