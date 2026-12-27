@@ -54,7 +54,7 @@ class Parameters:
     breathing_rate: float = 12.0   # breaths/min
     v_tidal: float = 500.0         # tidal volume (mL)
     v_end: float = 2300.0          # end-expiratory lung volume (mL)
-    v_dead: float = 150.0          # dead space (mL); defined but unused in the original code
+    v_dead: float = 150.0          # anatomical dead space (mL), subtracted from the tidal volume
 
     # Initial condition
     p_ao2_init: float = 104.0      # initial alveolar O2 partial pressure (mmHg)

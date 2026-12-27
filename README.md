@@ -4,7 +4,7 @@ Python reimplementation and extension of the mathematical model of tissue oxygen
 
 The original model is written in MATLAB ([Cardiovascular-Modeling-Laboratory/OSAModel](https://github.com/Cardiovascular-Modeling-Laboratory/OSAModel)). This repository aims to:
 
-1. **Reproduce** the original model faithfully in Python, validated against the MATLAB outputs.
+1. **Reimplement** the original model as a clean Python package, validated against the MATLAB outputs.
 2. **Improve** it (speed, numerical accuracy, robustness), with benchmarks that compare each change to the reference.
 3. Provide a clean base for the AI-based extensions of the project (patient-specific calibration, hybrid physics–ML models).
 
@@ -22,17 +22,43 @@ pip install -e ".[dev]"
 
 Requires Python 3.10+.
 
+## Usage
+
+```python
+from osamodel import breathing
+from osamodel.model import simulate
+from osamodel.parameters import DEFAULT
+
+t, volume = breathing.sinusoidal(duration=600, params=DEFAULT)
+result = simulate(t, volume, duration=600)
+
+result.systemic_artery.saturation  # arterial O2 saturation over time
+result.systemic_vein.saturation    # venous O2 saturation over time
+```
+
+## Validation
+
+- The Python model reproduces the reference run of the original MATLAB code to machine precision (relative error < 1e-12).
+- Normal breathing gives the values reported in the paper: alveolar PO₂ ≈ 99 mmHg, SaO₂ ≈ 0.98, SvO₂ ≈ 0.76.
+
+Run the tests with `pytest`.
+
 ## Project structure
 
 ```
-osamodel/   Python package
-tests/      Unit and regression tests
+osamodel/
+  parameters.py   Physiological parameters (units, derived quantities)
+  physiology.py   O2–hemoglobin dissociation curve and content conversions
+  breathing.py    Breathing inputs (lung volume over time)
+  model.py        O2 transport model and solver
+scripts/          Utility scripts
+tests/            Unit and regression tests
 ```
 
 ## Roadmap
 
 - [x] Physiological parameters with explicit units and derivations (`osamodel/parameters.py`)
-- [ ] Reference port of the MATLAB model + regression test
+- [x] Python implementation of the model, validated against the MATLAB outputs
 - [ ] Improved solver + benchmarks
 - [ ] PSG preprocessing (nasal pressure → lung volume) and hypoxia burden score
 
