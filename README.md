@@ -47,10 +47,37 @@ Two solvers are available:
 
 The first call compiles the Numba loop (about 1 s).
 
+### Apnea scenarios and hypoxia burden
+
+```python
+from osamodel import breathing, hypoxia
+
+t, volume = breathing.from_segments(breathing.scenario("severe_osa"), DEFAULT)
+result = simulate(t, volume, duration=600)
+
+wake = hypoxia.wake_reference(result.t, result.systemic_artery.dissolved, [(100, 350)])
+score = hypoxia.burden_score(result.t, result.systemic_artery.dissolved, wake, (360, 600))
+print(score.burden)  # µM
+```
+
+`breathing.SCENARIOS` lists the simulations of the paper (normal, severe OSA, Sim 1–9).
+
+### From a PSG recording
+
+`scripts/run_recording.py` runs the full pipeline on a CSV file with columns `time`, `nasal_pressure` and `heart_rate`: nasal pressure → lung volume → O₂ model → hypoxia burden. To try it without patient data:
+
+```bash
+python scripts/make_synthetic_psg.py synthetic_psg.csv
+python scripts/run_recording.py synthetic_psg.csv --normal 60 300 --vt 500 --vend 2300 \
+    --wake 100 350 --score-window 360 600 --out results.csv
+```
+
 ## Validation
 
 - With the original table inversion, both solvers reproduce the reference run of the original MATLAB code to machine precision (relative error < 1e-12).
 - The Numba and NumPy solvers agree to machine precision, with constant or varying heart rate.
+- The simulated scenarios reproduce the trends of the paper: at constant AHI, the hypoxia burden grows linearly with apnea duration; unscored short apneas and AHI = 0 hypopneas still add burden.
+- The PSG preprocessing is tested on synthetic recordings with a known lung volume.
 - Normal breathing gives the values reported in the paper: alveolar PO₂ ≈ 99 mmHg, SaO₂ ≈ 0.98, SvO₂ ≈ 0.76.
 
 Run the tests with `pytest`.
@@ -61,9 +88,11 @@ Run the tests with `pytest`.
 osamodel/
   parameters.py   Physiological parameters (units, derived quantities)
   physiology.py   O2–hemoglobin dissociation curve and content conversions
-  breathing.py    Breathing inputs (lung volume over time)
+  breathing.py    Breathing inputs: normal, apnea, hypopnea, paper scenarios
   model.py        O2 transport model and solver
   _kernel.py      Compiled (Numba) time loop
+  psg.py          PSG preprocessing: nasal pressure → lung volume
+  hypoxia.py      Hypoxia burden score
 scripts/          Utility scripts
 tests/            Unit and regression tests
 ```
@@ -74,7 +103,7 @@ tests/            Unit and regression tests
 - [x] Python implementation of the model, validated against the MATLAB outputs
 - [x] Faster compiled solver with exact O₂ inversion
 - [ ] Benchmark report
-- [ ] PSG preprocessing (nasal pressure → lung volume) and hypoxia burden score
+- [x] PSG preprocessing (nasal pressure → lung volume) and hypoxia burden score
 
 ## Reference
 

@@ -16,6 +16,7 @@ htmlcov/
 # Data (patient data must never be committed)
 data/raw/
 *.edf
+*.csv
 *.mat
 !tests/data/*.mat
 
