@@ -31,7 +31,7 @@ tests/      Unit and regression tests
 
 ## Roadmap
 
-- [ ] Physiological parameters with explicit units and derivations
+- [x] Physiological parameters with explicit units and derivations (`osamodel/parameters.py`)
 - [ ] Reference port of the MATLAB model + regression test
 - [ ] Improved solver + benchmarks
 - [ ] PSG preprocessing (nasal pressure → lung volume) and hypoxia burden score
