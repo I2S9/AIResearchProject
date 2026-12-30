@@ -47,6 +47,8 @@ Two solvers are available:
 
 The first call compiles the Numba loop (about 1 s).
 
+`align_dt=True` adjusts the time step so that the capillary transit time is a whole number of steps. This gives regular convergence when `dt` is reduced (see the benchmark report). It is off by default to reproduce the values published in the paper.
+
 ### Apnea scenarios and hypoxia burden
 
 ```python
@@ -82,6 +84,15 @@ python scripts/run_recording.py synthetic_psg.csv --normal 60 300 --vt 500 --ven
 
 Run the tests with `pytest`.
 
+## Benchmarks
+
+`python benchmarks/run_benchmarks.py` regenerates [`benchmarks/REPORT.md`](benchmarks/REPORT.md) and its figures (a few minutes). Main results:
+
+- **Correctness:** matches the MATLAB reference run to machine precision.
+- **Speed:** an 8 h night runs in about 8 s, 3.7× faster than the NumPy port and 20× faster at the same exact accuracy.
+- **Memory:** about 0.6 GB instead of about 22 GB for an 8 h night (the original code stores the full capillary history).
+- **Issues found in the original method:** the capillary discretisation makes results depend erratically on `dt` (fixed by `align_dt=True`), and the moving-mean detrending of the PSG signal shifts the lung volume by up to about 200 mL around apneas.
+
 ## Project structure
 
 ```
@@ -93,6 +104,7 @@ osamodel/
   _kernel.py      Compiled (Numba) time loop
   psg.py          PSG preprocessing: nasal pressure → lung volume
   hypoxia.py      Hypoxia burden score
+benchmarks/       Benchmark script, report and figures
 scripts/          Utility scripts
 tests/            Unit and regression tests
 ```
@@ -102,8 +114,8 @@ tests/            Unit and regression tests
 - [x] Physiological parameters with explicit units and derivations (`osamodel/parameters.py`)
 - [x] Python implementation of the model, validated against the MATLAB outputs
 - [x] Faster compiled solver with exact O₂ inversion
-- [ ] Benchmark report
 - [x] PSG preprocessing (nasal pressure → lung volume) and hypoxia burden score
+- [x] Benchmark report (`benchmarks/REPORT.md`)
 
 ## Reference
 

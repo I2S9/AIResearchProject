@@ -122,3 +122,23 @@ def test_faster_heart_rate_uses_smaller_steps():
     t, v = breathing.sinusoidal(10.0, DEFAULT)
     r = simulate(t, v, duration=10.0, heart_rate_input=np.full_like(t, 2 * DEFAULT.heart_rate))
     assert np.diff(r.t).mean() == pytest.approx(0.005)
+
+
+def _mean_arterial_o2(dt, align_dt):
+    t, v = breathing.sinusoidal(150.0, DEFAULT)
+    r = simulate(t, v, 150.0, dt=dt, align_dt=align_dt)
+    return r.systemic_artery.dissolved[r.t > 100].mean()
+
+
+def test_aligned_time_step_converges_at_first_order():
+    """Halving dt halves the change in the result: regular first-order convergence."""
+    x = [_mean_arterial_o2(dt, align_dt=True) for dt in (0.01, 0.005, 0.0025)]
+    ratio = (x[0] - x[1]) / (x[1] - x[2])
+    assert 1.6 < ratio < 2.4
+
+
+def test_aligned_time_step_makes_capillary_whole():
+    t, v = breathing.sinusoidal(5.0, DEFAULT)
+    r = simulate(t, v, 5.0, dt=0.01, align_dt=True)
+    dt = np.diff(r.t).mean()
+    assert DEFAULT.t_pc / dt == pytest.approx(round(DEFAULT.t_pc / dt), abs=1e-9)

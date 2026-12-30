@@ -119,6 +119,7 @@ def simulate(
     dt: float = 0.01,
     solver: str = "numba",
     inversion: str = "exact",
+    align_dt: bool = False,
 ) -> Result:
     """Run the oxygenation model.
 
@@ -144,6 +145,12 @@ def simulate(
         ``"exact"``: Newton refinement to machine precision (default).
         ``"table"``: linear interpolation on an 8000-point table, as in the
         original MATLAB code.
+    align_dt : bool
+        If True, ``dt`` is adjusted slightly so that the pulmonary capillary
+        transit time is a whole number of steps. The original discretisation
+        truncates the capillary to ``floor(t_pc / dt)`` cells, which makes the
+        results depend erratically on ``dt``; aligning restores a regular
+        first-order convergence. Off by default to reproduce the paper.
     """
     if solver not in SOLVERS:
         raise ValueError(f"solver must be one of {SOLVERS}")
@@ -151,6 +158,8 @@ def simulate(
         raise ValueError(f"inversion must be one of {INVERSIONS}")
 
     p = params
+    if align_dt:
+        dt = p.t_pc / round(p.t_pc / dt)
     t_input = np.asarray(t_input, dtype=float)
     volume_input = np.asarray(volume_input, dtype=float)
     hr_values = None if heart_rate_input is None else np.asarray(heart_rate_input, dtype=float)
